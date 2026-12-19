@@ -37,7 +37,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
     [ComVisible(true)]
     [Guid("915535cb-b669-46b4-800f-a40d2bb329c9")]
     [ProgId("ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator")]
-    [ServedClassName("ASCOM CoverCalibrator Driver for TriStarObservatoryFlatFlapV2")] // Driver description that appears in the Chooser, customise as required
+    [ServedClassName("TriStar Observatory FlatFlap V2")] // Driver description that appears in the Chooser, customise as required
     [ClassInterface(ClassInterfaceType.None)]
     public class CoverCalibrator : ReferenceCountedObjectBase, ICoverCalibratorV2, IDisposable
     {
@@ -872,7 +872,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
                     // Read a single consistent controller snapshot.
                     var status = CoverCalibratorHardware.ReadStatus();
                     deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.Brightness), status.PanelOn ? 1 : 0));
-                    deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.CalibratorState), status.PanelOn ? CalibratorStatus.Ready : CalibratorStatus.Off));
+                    deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.CalibratorState), status.Calibrator));
                     deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.CalibratorChanging), false));
                     deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.CoverState), status.Cover));
                     deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.CoverMoving), status.Cover == CoverStatus.Moving));
