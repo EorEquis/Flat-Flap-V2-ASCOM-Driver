@@ -32,7 +32,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
     //
 
     /// <summary>
-    /// ASCOM CoverCalibrator Driver for TriStarObservatoryFlatFlapV2.
+    /// TriStar Observatory FlatFlap V2.
     /// </summary>
     [ComVisible(true)]
     [Guid("915535cb-b669-46b4-800f-a40d2bb329c9")]
@@ -45,8 +45,8 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
         internal static string DriverDescription; // The value is retrieved from the ServedClassName attribute in the class initialiser.
 
         // connectedState and connectingState holds the states from this driver instance's perspective, as opposed to the local server's perspective, which may be different because of other client connections.
-        internal bool connectedState; // The connected state from this driver's perspective)
-        internal bool connectingState; // The connecting state from this driver's perspective)
+        internal volatile bool connectedState; // The connected state from this driver's perspective)
+        internal volatile bool connectingState; // The connecting state from this driver's perspective)
         internal Exception connectionException = null; // Record any exception thrown if the driver encounters an error when connecting to the hardware using Connect() or Disconnect
 
         internal TraceLogger tl; // Trace logger object to hold diagnostic information just for this instance of the driver, as opposed to the local server's log, which includes activity from all driver instances.
@@ -154,6 +154,9 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
                 {
                     try
                     {
+                        CoverCalibratorHardware.SetConnected(uniqueId, false);
+                        connectedState = false;
+
                         // Dispose of managed objects here
 
                         // Clean up the trace logger object
@@ -226,7 +229,6 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
             {
                 try
                 {
-                    CheckConnected($"SupportedActions");
                     ArrayList actions = CoverCalibratorHardware.SupportedActions;
                     LogMessage("SupportedActions", $"Returning {actions.Count} actions.");
                     return actions;
@@ -521,7 +523,6 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
             {
                 try
                 {
-                    CheckConnected($"Description");
                     string description = CoverCalibratorHardware.Description;
                     LogMessage("Description", description);
                     return description;
@@ -868,13 +869,14 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
                     // Create an array list to hold the IStateValue entries
                     List<IStateValue> deviceState = new List<IStateValue>();
 
-                    // Add one entry for each operational state, if possible
-                    try { deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.Brightness), Brightness)); } catch { }
-                    try { deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.CalibratorState), CalibratorState)); } catch { }
-                    try { deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.CalibratorChanging), CalibratorChanging)); } catch { }
-                    try { deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.CoverState), CoverState)); } catch { }
-                    try { deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.CoverMoving), CoverMoving)); } catch { }
-                    try { deviceState.Add(new StateValue(DateTime.Now)); } catch { }
+                    // Read a single consistent controller snapshot.
+                    var status = CoverCalibratorHardware.ReadStatus();
+                    deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.Brightness), status.PanelOn ? 1 : 0));
+                    deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.CalibratorState), status.PanelOn ? CalibratorStatus.Ready : CalibratorStatus.Off));
+                    deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.CalibratorChanging), false));
+                    deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.CoverState), status.Cover));
+                    deviceState.Add(new StateValue(nameof(ICoverCalibratorV2.CoverMoving), status.Cover == CoverStatus.Moving));
+                    deviceState.Add(new StateValue(DateTime.Now));
 
                     // Return the overall device state
                     return new StateValueCollection(deviceState);
