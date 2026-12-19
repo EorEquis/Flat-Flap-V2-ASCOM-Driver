@@ -39,14 +39,14 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
     internal static class CoverCalibratorHardware
     {
         // Constants used for Profile persistence
-        internal const string comPortProfileName = "COM Port";
-        internal const string comPortDefault = "COM1";
+        internal const string hostNameProfileName = "HostName";
+        internal const string hostNameDefault = "flatflap";
         internal const string traceStateProfileName = "Trace Level";
         internal const string traceStateDefault = "true";
 
         private static string DriverProgId = ""; // ASCOM DeviceID (COM ProgID) for this driver, the value is set by the driver's class initialiser.
         private static string DriverDescription = ""; // The value is set by the driver's class initialiser.
-        internal static string comPort; // COM port name (if required)
+        internal static string hostName; // FlatFlap hostname or IP address
         private static bool connectedState; // Local server's connected state
         private static bool runOnce = false; // Flag to enable "one-off" activities only to run once.
         internal static Util utilities; // ASCOM Utilities object for use as required
@@ -109,7 +109,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
                 LogMessage("InitialiseHardware", "Completed basic initialisation");
 
                 // Add your own "one off" device initialisation here e.g. validating existence of hardware and setting up communications
-                // If you are using a serial COM port you will find the COM port name selected by the user through the setup dialogue in the comPort variable.
+                // FlatFlap network address is stored in hostName.
 
                 LogMessage("InitialiseHardware", $"One-off initialisation complete.");
                 runOnce = true; // Set the flag to ensure that this code is not run again
@@ -590,7 +590,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
             {
                 driverProfile.DeviceType = "CoverCalibrator";
                 tl.Enabled = Convert.ToBoolean(driverProfile.GetValue(DriverProgId, traceStateProfileName, string.Empty, traceStateDefault));
-                comPort = driverProfile.GetValue(DriverProgId, comPortProfileName, string.Empty, comPortDefault);
+                hostName = driverProfile.GetValue(DriverProgId, hostNameProfileName, string.Empty, hostNameDefault);
             }
         }
 
@@ -603,7 +603,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
             {
                 driverProfile.DeviceType = "CoverCalibrator";
                 driverProfile.WriteValue(DriverProgId, traceStateProfileName, tl.Enabled.ToString());
-                driverProfile.WriteValue(DriverProgId, comPortProfileName, comPort.ToString());
+                driverProfile.WriteValue(DriverProgId, hostNameProfileName, hostName.ToString());
             }
         }
 
