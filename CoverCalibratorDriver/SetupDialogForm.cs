@@ -9,7 +9,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
     [ComVisible(false)] // Form not registered for COM!
     public partial class SetupDialogForm : Form
     {
-        const string NO_PORTS_MESSAGE = "No COM ports found";
+
         TraceLogger tl; // Holder for a reference to the driver's trace logger
 
         public SetupDialogForm(TraceLogger tlDriver)
@@ -25,24 +25,19 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
 
         private void CmdOK_Click(object sender, EventArgs e) // OK button event handler
         {
-            // Place any validation constraint checks here and update the state variables with results from the dialogue
+            string host = txtHostName.Text.Trim();
+            if (Uri.CheckHostName(host) == UriHostNameType.Unknown)
+            {
+                MessageBox.Show("Enter a valid hostname or IP address.", "FlatFlap V2 Setup",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                DialogResult = DialogResult.None;
+                txtHostName.Focus();
+                return;
+            }
 
+            CoverCalibratorHardware.hostName = host;
             tl.Enabled = chkTrace.Checked;
-
-            // Update the COM port variable if one has been selected
-            if (comboBoxComPort.SelectedItem is null) // No COM port selected
-            {
-                tl.LogMessage("Setup OK", $"New configuration values - COM Port: Not selected");
-            }
-            else if (comboBoxComPort.SelectedItem.ToString() == NO_PORTS_MESSAGE)
-            {
-                tl.LogMessage("Setup OK", $"New configuration values - NO COM ports detected on this PC.");
-            }
-            else // A valid COM port has been selected
-            {
-                CoverCalibratorHardware.comPort = (string)comboBoxComPort.SelectedItem;
-                tl.LogMessage("Setup OK", $"New configuration values - COM Port: {comboBoxComPort.SelectedItem}");
-            }
+            tl.LogMessage("Setup OK", $"Host: {host}, Trace: {chkTrace.Checked}");
         }
 
         private void CmdCancel_Click(object sender, EventArgs e) // Cancel button event handler
@@ -70,30 +65,9 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
         private void InitUI()
         {
 
-            // Set the trace checkbox
             chkTrace.Checked = tl.Enabled;
-
-            // set the list of COM ports to those that are currently available
-            comboBoxComPort.Items.Clear(); // Clear any existing entries
-            using (Serial serial = new Serial()) // User the Se5rial component to get an extended list of COM ports
-            {
-                comboBoxComPort.Items.AddRange(serial.AvailableCOMPorts);
-            }
-
-            // If no ports are found include a message to this effect
-            if (comboBoxComPort.Items.Count == 0)
-            {
-                comboBoxComPort.Items.Add(NO_PORTS_MESSAGE);
-                comboBoxComPort.SelectedItem = NO_PORTS_MESSAGE;
-            }
-
-            // select the current port if possible
-            if (comboBoxComPort.Items.Contains(CoverCalibratorHardware.comPort))
-            {
-                comboBoxComPort.SelectedItem = CoverCalibratorHardware.comPort;
-            }
-
-            tl.LogMessage("InitUI", $"Set UI controls to Trace: {chkTrace.Checked}, COM Port: {comboBoxComPort.SelectedItem}");
+            txtHostName.Text = CoverCalibratorHardware.hostName;
+            tl.LogMessage("InitUI", $"Host: {txtHostName.Text}, Trace: {chkTrace.Checked}");
         }
 
         private void SetupDialogForm_Load(object sender, EventArgs e)

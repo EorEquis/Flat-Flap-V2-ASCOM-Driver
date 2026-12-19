@@ -12,13 +12,14 @@
 using ASCOM;
 using ASCOM.Astrometry;
 using ASCOM.Astrometry.AstroUtils;
-using ASCOM.Astrometry.NOVAS;
 using ASCOM.DeviceInterface;
 using ASCOM.Utilities;
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Threading.Tasks;
+using System.Net;
+using System.IO;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
@@ -39,20 +40,21 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
     internal static class CoverCalibratorHardware
     {
         // Constants used for Profile persistence
-        internal const string comPortProfileName = "COM Port";
-        internal const string comPortDefault = "COM1";
+        internal const string hostNameProfileName = "HostName";
+        internal const string hostNameDefault = "flatflap";
         internal const string traceStateProfileName = "Trace Level";
         internal const string traceStateDefault = "true";
 
         private static string DriverProgId = ""; // ASCOM DeviceID (COM ProgID) for this driver, the value is set by the driver's class initialiser.
         private static string DriverDescription = ""; // The value is set by the driver's class initialiser.
-        internal static string comPort; // COM port name (if required)
-        private static bool connectedState; // Local server's connected state
+        internal static string hostName; // FlatFlap hostname or IP address
+        private static volatile bool connectedState; // Local server's connected state
         private static bool runOnce = false; // Flag to enable "one-off" activities only to run once.
         internal static Util utilities; // ASCOM Utilities object for use as required
         internal static AstroUtils astroUtilities; // ASCOM AstroUtilities object for use as required
         internal static TraceLogger tl; // Local server's trace logger object for diagnostic log with information that you specify
 
+        private static readonly object connectionLock = new object();
         private static List<Guid> uniqueIds = new List<Guid>(); // List of driver instance unique IDs
 
         /// <summary>
@@ -109,7 +111,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
                 LogMessage("InitialiseHardware", "Completed basic initialisation");
 
                 // Add your own "one off" device initialisation here e.g. validating existence of hardware and setting up communications
-                // If you are using a serial COM port you will find the COM port name selected by the user through the setup dialogue in the comPort variable.
+                // FlatFlap network address is stored in hostName.
 
                 LogMessage("InitialiseHardware", $"One-off initialisation complete.");
                 runOnce = true; // Set the flag to ensure that this code is not run again
@@ -281,70 +283,25 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
         /// <param name="newState">New state: Connected or Disconnected</param>
         public static void SetConnected(Guid uniqueId, bool newState)
         {
-            // Check whether we are connecting or disconnecting
-            if (newState) // We are connecting
+            lock (connectionLock)
             {
-                // Check whether this driver instance has already connected
-                if (uniqueIds.Contains(uniqueId)) // Instance already connected
+                if (newState)
                 {
-                    // Ignore the request, the unique ID is already in the list
-                    LogMessage("SetConnected", $"Ignoring request to connect because the device is already connected.");
-                }
-                else // Instance not already connected, so connect it
-                {
-                    // Check whether this is the first connection to the hardware
-                    if (uniqueIds.Count == 0) // This is the first connection to the hardware so initiate the hardware connection
+                    if (uniqueIds.Contains(uniqueId)) return;
+                    if (uniqueIds.Count == 0)
                     {
-                        //
-                        // Add hardware connect logic here
-                        //
-                        LogMessage("SetConnected", $"Connecting to hardware.");
+                        lock (panelLock) { zeroBrightnessReady = false; }
                     }
-                    else // Other device instances are connected so the hardware is already connected
-                    {
-                        // Since the hardware is already connected no action is required
-                        LogMessage("SetConnected", $"Hardware already connected.");
-                    }
-
-                    // The hardware either "already was" or "is now" connected, so add the driver unique ID to the connected list
+                    ReadStatus();
                     uniqueIds.Add(uniqueId);
-                    LogMessage("SetConnected", $"Unique id {uniqueId} added to the connection list.");
+                    connectedState = true;
                 }
-            }
-            else // We are disconnecting
-            {
-                // Check whether this driver instance has already disconnected
-                if (!uniqueIds.Contains(uniqueId)) // Instance not connected so ignore request
+                else
                 {
-                    // Ignore the request, the unique ID is not in the list
-                    LogMessage("SetConnected", $"Ignoring request to disconnect because the device is already disconnected.");
-                }
-                else // Instance currently connected so disconnect it
-                {
-                    // Remove the driver unique ID to the connected list
                     uniqueIds.Remove(uniqueId);
-                    LogMessage("SetConnected", $"Unique id {uniqueId} removed from the connection list.");
-
-                    // Check whether there are now any connected driver instances 
-                    if (uniqueIds.Count == 0) // There are no connected driver instances so disconnect from the hardware
-                    {
-                        //
-                        // Add hardware disconnect logic here
-                        //
-                    }
-                    else // Other device instances are connected so do not disconnect the hardware
-                    {
-                        // No action is required
-                        LogMessage("SetConnected", $"Hardware already connected.");
-                    }
+                    connectedState = uniqueIds.Count > 0;
                 }
-            }
-
-            // Log the current connected state
-            LogMessage("SetConnected", $"Currently connected driver ids:");
-            foreach (Guid id in uniqueIds)
-            {
-                LogMessage("SetConnected", $" ID {id} is connected");
+                LogMessage("SetConnected", $"Connected clients: {uniqueIds.Count}");
             }
         }
 
@@ -371,7 +328,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
             {
                 Version version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
                 // TODO customise this driver description if required
-                string driverInfo = $"Information about the driver itself. Version: {version.Major}.{version.Minor}";
+                string driverInfo = $"TriStar Observatory FlatFlap V2 HTTP CoverCalibrator. Version: {version.Major}.{version.Minor}";
                 LogMessage("DriverInfo Get", driverInfo);
                 return driverInfo;
             }
@@ -412,7 +369,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
             // TODO customise this device name as required
             get
             {
-                string name = "Short driver name - please customise";
+                string name = "FlatFlap V2";
                 LogMessage("Name Get", name);
                 return name;
             }
@@ -422,134 +379,163 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
 
         #region ICoverCalibrator Implementation
 
-        /// <summary>
-        /// Returns the state of the device cover, if present, otherwise returns "NotPresent"
-        /// </summary>
+        private static readonly object panelLock = new object();
+        private static bool zeroBrightnessReady;
+
+        internal sealed class ControllerStatus
+        {
+            public CoverStatus Cover;
+            public bool PanelOn;
+            public CalibratorStatus Calibrator;
+        }
+
+        private static Dictionary<string, object> Request(string method, string path)
+        {
+            try
+            {
+                var uri = new UriBuilder("http", hostName, 80, path).Uri;
+                var request = (HttpWebRequest)WebRequest.Create(uri);
+                request.Method = method;
+                request.Timeout = 5000;
+                request.ReadWriteTimeout = 5000;
+                request.Proxy = null;
+                request.AllowAutoRedirect = false;
+                request.KeepAlive = false;
+                if (method == "POST") request.ContentLength = 0;
+
+                LogMessage("HTTP", $"{method} {uri}");
+                using (var response = (HttpWebResponse)request.GetResponse())
+                using (var reader = new StreamReader(response.GetResponseStream()))
+                {
+                    if (response.StatusCode != HttpStatusCode.OK)
+                        throw new System.IO.IOException($"Unexpected HTTP status: {response.StatusCode}");
+                    string body = reader.ReadToEnd();
+                    LogMessage("HTTP", body);
+                    var result = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(body);
+                    if (result == null || !result.TryGetValue("success", out object success) ||
+                        !(success is bool) || !(bool)success)
+                        throw new System.IO.IOException("Controller did not report success.");
+                    return result;
+                }
+            }
+            catch (System.Exception ex)
+            {
+                LogMessage("HTTP Error", ex.ToString());
+                throw new ASCOM.DriverException($"FlatFlap {method} {path}: {ex.Message}");
+            }
+        }
+
+        internal static ControllerStatus ReadStatus()
+        {
+            lock (panelLock)
+            {
+                return ReadStatusLocked();
+            }
+        }
+
+        private static ControllerStatus ReadStatusLocked()
+        {
+            var result = Request("GET", "/api/status");
+            try
+            {
+                var cover = (Dictionary<string, object>)result["cover"];
+                var panel = (Dictionary<string, object>)result["panel"];
+                CoverStatus state;
+                switch ((string)cover["state"])
+                {
+                    case "open": state = CoverStatus.Open; break;
+                    case "closed": state = CoverStatus.Closed; break;
+                    case "moving": state = CoverStatus.Moving; break;
+                    case "unknown": state = CoverStatus.Unknown; break;
+                    default: throw new FormatException("Unrecognized cover state.");
+                }
+                bool panelOn = (bool)panel["on"];
+                if (panelOn) zeroBrightnessReady = false;
+                return new ControllerStatus
+                {
+                    Cover = state,
+                    PanelOn = panelOn,
+                    Calibrator = panelOn || zeroBrightnessReady ? CalibratorStatus.Ready : CalibratorStatus.Off
+                };
+            }
+            catch (System.Exception ex)
+            {
+                throw new ASCOM.DriverException($"Invalid FlatFlap status: {ex.Message}");
+            }
+        }
+
         internal static CoverStatus CoverState
         {
-            get
-            {
-                LogMessage("CoverState Get", "Not implemented");
-                throw new PropertyNotImplementedException("CoverState", false);
-            }
+            get { CheckConnected("CoverState"); return ReadStatus().Cover; }
         }
 
-        /// <summary>
-        /// Completion variable for OpenCover, CloseCover and HaltCover
-        /// </summary>
         internal static bool CoverMoving
         {
-            get
-            {
-                try
-                {
-                    return CoverState == CoverStatus.Moving;
-                }
-                catch (System.Exception)
-                {
-                    return false;
-                }
-            }
+            get { return CoverState == CoverStatus.Moving; }
         }
 
-        /// <summary>
-        /// Initiates cover opening if a cover is present
-        /// </summary>
         internal static void OpenCover()
         {
-            LogMessage("OpenCover", "Not implemented");
-            throw new MethodNotImplementedException("OpenCover");
+            CheckConnected("OpenCover");
+            Request("POST", "/api/cover/open");
         }
 
-        /// <summary>
-        /// Initiates cover closing if a cover is present
-        /// </summary>
         internal static void CloseCover()
         {
-            LogMessage("CloseCover", "Not implemented");
-            throw new MethodNotImplementedException("CloseCover");
+            CheckConnected("CloseCover");
+            Request("POST", "/api/cover/close");
         }
 
-        /// <summary>
-        /// Stops any cover movement that may be in progress if a cover is present and cover movement can be interrupted.
-        /// </summary>
         internal static void HaltCover()
         {
-            LogMessage("HaltCover", "Not implemented");
-            throw new MethodNotImplementedException("HaltCover");
+            CheckConnected("HaltCover");
+            Request("POST", "/api/cover/stop");
         }
 
-        /// <summary>
-        /// Returns the state of the calibration device, if present, otherwise returns "NotPresent"
-        /// </summary>
         internal static CalibratorStatus CalibratorState
         {
             get
             {
-                LogMessage("CalibratorState Get", "Not implemented");
-                throw new PropertyNotImplementedException("CalibratorState", false);
+                CheckConnected("CalibratorState");
+                return ReadStatus().Calibrator;
             }
         }
 
-        /// <summary>
-        /// Completion variable for CalibratorOn and CalibratorOff
-        /// </summary>
         internal static bool CalibratorChanging
         {
-            get
-            {
-                try
-                {
-                    return CalibratorState == CalibratorStatus.NotReady;
-                }
-                catch (System.Exception)
-                {
-                    return false;
-                }
-            }
+            get { CheckConnected("CalibratorChanging"); return false; }
         }
 
-        /// <summary>
-        /// Returns the current calibrator brightness in the range 0 (completely off) to <see cref="MaxBrightness"/> (fully on)
-        /// </summary>
         internal static int Brightness
         {
-            get
-            {
-                LogMessage("Brightness Get", "Not implemented");
-                throw new PropertyNotImplementedException("Brightness", false);
-            }
+            get { CheckConnected("Brightness"); return ReadStatus().PanelOn ? 1 : 0; }
         }
 
-        /// <summary>
-        /// The Brightness value that makes the calibrator deliver its maximum illumination.
-        /// </summary>
         internal static int MaxBrightness
         {
-            get
+            get { CheckConnected("MaxBrightness"); return 1; }
+        }
+
+        internal static void CalibratorOn(int Brightness)
+        {
+            CheckConnected("CalibratorOn");
+            if (Brightness < 0 || Brightness > 1)
+                throw new InvalidValueException("Brightness", Brightness.ToString(), "0 to 1");
+            lock (panelLock)
             {
-                LogMessage("MaxBrightness Get", "Not implemented");
-                throw new PropertyNotImplementedException("MaxBrightness", false);
+                Request("POST", Brightness == 0 ? "/api/panel/off" : "/api/panel/on");
+                zeroBrightnessReady = Brightness == 0;
             }
         }
 
-        /// <summary>
-        /// Turns the calibrator on at the specified brightness if the device has calibration capability
-        /// </summary>
-        /// <param name="Brightness"></param>
-        internal static void CalibratorOn(int Brightness)
-        {
-            LogMessage("CalibratorOn", $"Not implemented. Value set: {Brightness}");
-            throw new MethodNotImplementedException("CalibratorOn");
-        }
-
-        /// <summary>
-        /// Turns the calibrator off if the device has calibration capability
-        /// </summary>
         internal static void CalibratorOff()
         {
-            LogMessage("CalibratorOff", "Not implemented");
-            throw new MethodNotImplementedException("CalibratorOff");
+            CheckConnected("CalibratorOff");
+            lock (panelLock)
+            {
+                Request("POST", "/api/panel/off");
+                zeroBrightnessReady = false;
+            }
         }
 
         #endregion
@@ -564,7 +550,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
         {
             get
             {
-                // TODO check that the driver hardware connection exists and is connected to the hardware
+                // Logical connection shared by the local server's clients.
                 return connectedState;
             }
         }
@@ -590,7 +576,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
             {
                 driverProfile.DeviceType = "CoverCalibrator";
                 tl.Enabled = Convert.ToBoolean(driverProfile.GetValue(DriverProgId, traceStateProfileName, string.Empty, traceStateDefault));
-                comPort = driverProfile.GetValue(DriverProgId, comPortProfileName, string.Empty, comPortDefault);
+                hostName = driverProfile.GetValue(DriverProgId, hostNameProfileName, string.Empty, hostNameDefault);
             }
         }
 
@@ -603,7 +589,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
             {
                 driverProfile.DeviceType = "CoverCalibrator";
                 driverProfile.WriteValue(DriverProgId, traceStateProfileName, tl.Enabled.ToString());
-                driverProfile.WriteValue(DriverProgId, comPortProfileName, comPort.ToString());
+                driverProfile.WriteValue(DriverProgId, hostNameProfileName, hostName.ToString());
             }
         }
 

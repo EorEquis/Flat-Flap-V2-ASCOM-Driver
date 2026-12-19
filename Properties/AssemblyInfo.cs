@@ -10,9 +10,9 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator")]
 [assembly: AssemblyDescription("ASCOM Local Server CoverCalibrator driver for TriStarObservatoryFlatFlapV2")]
 [assembly: AssemblyConfiguration("")]
-[assembly: AssemblyCompany("The ASCOM Initiative")]
+[assembly: AssemblyCompany("TriStar Observatory")]
 [assembly: AssemblyProduct("ASCOM Local Server CoverCalibrator driver for TriStarObservatoryFlatFlapV2")]
-[assembly: AssemblyCopyright("Copyright © 2026 The ASCOM Initiative")]
+[assembly: AssemblyCopyright("Copyright © 2026 TriStar Observatory")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
 
@@ -30,5 +30,5 @@ using System.Runtime.InteropServices;
 // You can specify all the values or you can default the Build and Revision Numbers 
 // by using the '*' as shown below:
 
-[assembly: AssemblyVersion("7.0.0.0")]
-[assembly: AssemblyFileVersion("7.0.0.0")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
