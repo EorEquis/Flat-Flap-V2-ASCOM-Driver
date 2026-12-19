@@ -288,6 +288,10 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
                 if (newState)
                 {
                     if (uniqueIds.Contains(uniqueId)) return;
+                    if (uniqueIds.Count == 0)
+                    {
+                        lock (panelLock) { zeroBrightnessReady = false; }
+                    }
                     ReadStatus();
                     uniqueIds.Add(uniqueId);
                     connectedState = true;
@@ -375,10 +379,14 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
 
         #region ICoverCalibrator Implementation
 
+        private static readonly object panelLock = new object();
+        private static bool zeroBrightnessReady;
+
         internal sealed class ControllerStatus
         {
             public CoverStatus Cover;
             public bool PanelOn;
+            public CalibratorStatus Calibrator;
         }
 
         private static Dictionary<string, object> Request(string method, string path)
@@ -419,6 +427,14 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
 
         internal static ControllerStatus ReadStatus()
         {
+            lock (panelLock)
+            {
+                return ReadStatusLocked();
+            }
+        }
+
+        private static ControllerStatus ReadStatusLocked()
+        {
             var result = Request("GET", "/api/status");
             try
             {
@@ -433,7 +449,14 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
                     case "unknown": state = CoverStatus.Unknown; break;
                     default: throw new FormatException("Unrecognized cover state.");
                 }
-                return new ControllerStatus { Cover = state, PanelOn = (bool)panel["on"] };
+                bool panelOn = (bool)panel["on"];
+                if (panelOn) zeroBrightnessReady = false;
+                return new ControllerStatus
+                {
+                    Cover = state,
+                    PanelOn = panelOn,
+                    Calibrator = panelOn || zeroBrightnessReady ? CalibratorStatus.Ready : CalibratorStatus.Off
+                };
             }
             catch (System.Exception ex)
             {
@@ -474,7 +497,7 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
             get
             {
                 CheckConnected("CalibratorState");
-                return ReadStatus().PanelOn ? CalibratorStatus.Ready : CalibratorStatus.Off;
+                return ReadStatus().Calibrator;
             }
         }
 
@@ -498,13 +521,21 @@ namespace ASCOM.TriStarObservatoryFlatFlapV2.CoverCalibrator
             CheckConnected("CalibratorOn");
             if (Brightness < 0 || Brightness > 1)
                 throw new InvalidValueException("Brightness", Brightness.ToString(), "0 to 1");
-            Request("POST", Brightness == 0 ? "/api/panel/off" : "/api/panel/on");
+            lock (panelLock)
+            {
+                Request("POST", Brightness == 0 ? "/api/panel/off" : "/api/panel/on");
+                zeroBrightnessReady = Brightness == 0;
+            }
         }
 
         internal static void CalibratorOff()
         {
             CheckConnected("CalibratorOff");
-            Request("POST", "/api/panel/off");
+            lock (panelLock)
+            {
+                Request("POST", "/api/panel/off");
+                zeroBrightnessReady = false;
+            }
         }
 
         #endregion
